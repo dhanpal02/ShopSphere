@@ -1,8 +1,12 @@
 package com.shopsphere.shopsphere.order.service;
 
+import com.shopsphere.shopsphere.common.exception.InsufficientStockException;
+import com.shopsphere.shopsphere.common.exception.InvalidOrderStateException;
+import com.shopsphere.shopsphere.common.exception.OrderNotFoundException;
 import com.shopsphere.shopsphere.common.exception.ProductNotFoundException;
 import com.shopsphere.shopsphere.order.dto.CreateOrderItemRequest;
 import com.shopsphere.shopsphere.order.dto.CreateOrderRequest;
+import com.shopsphere.shopsphere.order.dto.OrderItemResponse;
 import com.shopsphere.shopsphere.order.dto.OrderResponse;
 import com.shopsphere.shopsphere.order.entity.Order;
 import com.shopsphere.shopsphere.order.entity.OrderItem;
@@ -13,18 +17,16 @@ import com.shopsphere.shopsphere.product.repository.ProductRepository;
 import com.shopsphere.shopsphere.user.entity.User;
 import com.shopsphere.shopsphere.user.repository.UserRepository;
 
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.shopsphere.shopsphere.order.dto.OrderItemResponse;
-import com.shopsphere.shopsphere.order.dto.OrderResponse;
-import org.springframework.cache.CacheManager;
-
-import java.util.List;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.List;
 
 @Service
 public class OrderService {
@@ -50,9 +52,9 @@ public class OrderService {
     public OrderResponse createOrder(CreateOrderRequest request) {
 
         User user = (User) SecurityContextHolder
-            .getContext()
-            .getAuthentication()
-            .getPrincipal();
+                .getContext()
+                .getAuthentication()
+                .getPrincipal();
 
         Order order = new Order();
 
@@ -63,7 +65,7 @@ public class OrderService {
 
         BigDecimal totalAmount = BigDecimal.ZERO;
 
-        ArrayList<OrderItem> orderItems = new ArrayList<>();
+        List<OrderItem> orderItems = new ArrayList<>();
 
         for (CreateOrderItemRequest itemRequest : request.getItems()) {
 
@@ -77,18 +79,20 @@ public class OrderService {
 
             int requestedQuantity = itemRequest.getQuantity();
 
-            if (product.getStock() < requestedQuantity) {
-                throw new RuntimeException(
+            int updatedRows = productRepository.decreaseStockIfAvailable(
+                    product.getId(),
+                    requestedQuantity
+            );
+
+            if (updatedRows == 0) {
+                throw new InsufficientStockException(
                         "Insufficient stock for product: "
                                 + product.getName()
                 );
             }
 
-            BigDecimal itemTotal =
-                    product.getPrice()
-                            .multiply(
-                                    BigDecimal.valueOf(requestedQuantity)
-                            );
+            BigDecimal itemTotal = product.getPrice()
+                    .multiply(BigDecimal.valueOf(requestedQuantity));
 
             totalAmount = totalAmount.add(itemTotal);
 
@@ -98,21 +102,17 @@ public class OrderService {
             orderItem.setProduct(product);
             orderItem.setQuantity(requestedQuantity);
 
-            // Store price at the time of purchase
+            // Preserve the product price at the time of purchase.
             orderItem.setPrice(product.getPrice());
 
             orderItems.add(orderItem);
-
-            // Reduce stock
-            product.setStock(
-                    product.getStock() - requestedQuantity
-            );
         }
 
         order.setTotalAmount(totalAmount);
         order.setItems(orderItems);
 
         Order savedOrder = orderRepository.save(order);
+
         evictProductCache();
 
         return mapToResponse(savedOrder);
@@ -120,18 +120,15 @@ public class OrderService {
 
     private OrderResponse mapToResponse(Order order) {
 
-        List<OrderItemResponse> items =
-                order.getItems()
-                        .stream()
-                        .map(item ->
-                                new OrderItemResponse(
-                                        item.getProduct().getId(),
-                                        item.getProduct().getName(),
-                                        item.getQuantity(),
-                                        item.getPrice()
-                                )
-                        )
-                        .toList();
+        List<OrderItemResponse> items = order.getItems()
+                .stream()
+                .map(item -> new OrderItemResponse(
+                        item.getProduct().getId(),
+                        item.getProduct().getName(),
+                        item.getQuantity(),
+                        item.getPrice()
+                ))
+                .toList();
 
         return new OrderResponse(
                 order.getId(),
@@ -155,66 +152,73 @@ public class OrderService {
         return orders.stream()
                 .map(this::mapToResponse)
                 .toList();
+    }
+
+    public OrderResponse getOrderById(Long id) {
+
+        User user = (User) SecurityContextHolder
+                .getContext()
+                .getAuthentication()
+                .getPrincipal();
+
+        Order order = orderRepository
+                .findByIdAndUser(id, user)
+                .orElseThrow(() ->
+                        new OrderNotFoundException("Order not found"));
+
+        return mapToResponse(order);
+    }
+
+    @Transactional
+    public OrderResponse cancelOrder(Long orderId) {
+
+        User user = (User) SecurityContextHolder
+                .getContext()
+                .getAuthentication()
+                .getPrincipal();
+
+        Order order = orderRepository
+                .findByIdAndUser(orderId, user)
+                .orElseThrow(() ->
+                        new OrderNotFoundException("Order not found"));
+
+        if (order.getStatus() != OrderStatus.PLACED) {
+            throw new InvalidOrderStateException(
+                    "Only placed orders can be cancelled");
         }
 
-        public OrderResponse getOrderById(Long id) {
+        LocalDateTime now = LocalDateTime.now();
 
-                User user = (User) SecurityContextHolder
-                        .getContext()
-                        .getAuthentication()
-                        .getPrincipal();
+        for (OrderItem item : order.getItems()) {
 
-                Order order = orderRepository
-                        .findByIdAndUser(id, user)
-                        .orElseThrow(() ->
-                                new RuntimeException("Order not found"));
+                int updatedRows = productRepository.increaseStock(
+                        item.getProduct().getId(),
+                        item.getQuantity(),
+                        now);
 
-                return mapToResponse(order);
+                if (updatedRows == 0) {
+                        throw new RuntimeException(
+                                "Could not restore stock for product: "
+                                        + item.getProduct().getId());
+                }
         }
 
-        @Transactional
-        public OrderResponse cancelOrder(Long orderId) {
+        order.setStatus(OrderStatus.CANCELLED);
+        order.setUpdatedAt(now);
 
-                User user = (User) SecurityContextHolder
-                        .getContext()
-                        .getAuthentication()
-                        .getPrincipal();
+        Order cancelledOrder = orderRepository.save(order);
 
-                Order order = orderRepository
-                        .findByIdAndUser(orderId, user)
-                        .orElseThrow(() ->
-                                new RuntimeException("Order not found"));
+        evictProductCache();
 
-                if (order.getStatus() == OrderStatus.CANCELLED) {
-                        throw new RuntimeException("Order is already cancelled");
-                }
+        return mapToResponse(cancelledOrder);
+    }
 
-                for (OrderItem item : order.getItems()) {
+    private void evictProductCache() {
 
-                        Product product = item.getProduct();
+        Cache cache = cacheManager.getCache("products");
 
-                        product.setStock(
-                                product.getStock() + item.getQuantity()
-                        );
-
-                        productRepository.save(product);
-                }
-
-                order.setStatus(OrderStatus.CANCELLED);
-                order.setUpdatedAt(LocalDateTime.now());
-
-                Order cancelledOrder = orderRepository.save(order);
-                evictProductCache();
-
-                return mapToResponse(cancelledOrder);
+        if (cache != null) {
+            cache.clear();
         }
-
-        private void evictProductCache() {
-
-                var cache = cacheManager.getCache("products");
-
-                if (cache != null) {
-                        cache.clear();
-                }
-                }
+    }
 }

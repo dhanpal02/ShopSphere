@@ -11,7 +11,28 @@ public class ErrorResponse {
 
     private String message;
 
+    private String path;
+
     private Map<String, String> errors;
+
+    public ErrorResponse() {
+    }
+
+    public ErrorResponse(
+            int status,
+            String message,
+            String path,
+            Map<String, String> errors) {
+        this.timestamp = LocalDateTime.now();
+        this.status = status;
+        this.message = message;
+        this.path = path;
+        this.errors = errors;
+    }
+
+    public static ErrorResponse of(int status, String message, String path) {
+        return new ErrorResponse(status, message, path, null);
+    }
 
     public LocalDateTime getTimestamp() {
         return timestamp;
@@ -35,6 +56,14 @@ public class ErrorResponse {
 
     public void setMessage(String message) {
         this.message = message;
+    }
+
+    public String getPath() {
+        return path;
+    }
+
+    public void setPath(String path) {
+        this.path = path;
     }
 
     public Map<String, String> getErrors() {
