@@ -1,91 +1,320 @@
 # ShopSphere
 
-ShopSphere is a Spring Boot REST API for users, products, orders, and simulated payments. It uses MySQL for persistent data and Redis for product caching. Swagger UI provides an interactive way to try the API; this repository does not include a browser-based storefront.
+ShopSphere is a containerized e-commerce backend application built using Java and Spring Boot. It provides REST APIs for user authentication, product management, order placement, inventory management, and simulated payment processing.
 
-## Run with Docker Compose
+The application focuses on backend engineering concepts such as concurrency control, transaction management, data consistency, security, caching, and containerization.
 
-### Requirements
+Swagger UI provides an interactive interface for exploring and testing the APIs. This repository focuses on backend development and does not include a frontend storefront.
 
-- Docker Desktop installed and running
-- Git, if you are cloning the project
+## Features
 
-You do not need to install Java, Maven, MySQL, or Redis to run the Compose setup. The Docker build uses Java and Maven to package the application, while Compose runs the app, MySQL, and Redis in separate containers.
+- User registration and authentication using Spring Security and JWT.
+- Role-based access control (USER and ADMIN).
+- Secure password storage using BCrypt.
+- Product management with search and pagination.
+- Order placement and inventory management.
+- Simulated payment processing with payment status tracking.
+- Pessimistic database locking to prevent overselling during concurrent order requests.
+- Automatic inventory restoration on payment failure.
+- Redis-based product caching with cache invalidation.
+- Order ownership validation and resource-level authorization.
+- Request validation and centralized exception handling.
+- Swagger/OpenAPI documentation.
+- Dockerized application with MySQL and Redis.
+- Automated testing for concurrent order placement.
 
-### First run
+## Tech Stack
 
-In PowerShell, open a terminal in the project folder and create your local environment file from the example:
+| Technology | Purpose |
+|---|---|
+| Java 17 | Programming language |
+| Spring Boot | Backend application framework |
+| Spring Security | Authentication and authorization |
+| JWT | Stateless authentication |
+| BCrypt | Password hashing |
+| Spring Data JPA & Hibernate | Database access and ORM |
+| MySQL | Persistent data storage |
+| Redis | Product caching |
+| Maven | Build and dependency management |
+| Docker | Application containerization |
+| Docker Compose | Multi-container management |
+| JUnit & H2 | Automated testing |
+| Swagger/OpenAPI | API documentation and testing |
+
+## Architecture
+
+ShopSphere follows a layered architecture with separation of responsibilities.
+
+- **Controller Layer:** Handles HTTP requests and responses.
+- **Service Layer:** Implements business logic, transaction management, and application workflows.
+- **Repository Layer:** Handles database operations using Spring Data JPA.
+- **Entity Layer:** Represents persistent database entities.
+- **DTO Layer:** Defines API request and response contracts.
+- **Security Layer:** Handles JWT authentication and role-based authorization.
+- **Exception Handling Layer:** Provides consistent error responses across APIs.
+
+MySQL provides persistent storage, while Redis caches product data to reduce repeated database queries. Docker Compose manages the application and its infrastructure dependencies.
+
+## Key Engineering Decisions
+
+### Concurrency Control
+
+Concurrent order requests can result in overselling when multiple users attempt to purchase the same product simultaneously.
+
+ShopSphere uses pessimistic database locking to synchronize inventory updates and prevent multiple transactions from purchasing the same available stock.
+
+### Transaction Management
+
+Database transactions maintain consistency between order creation and inventory updates. If an operation fails during order placement, the transaction can be rolled back to prevent partial updates.
+
+### Payment Processing
+
+The application implements a simulated payment workflow with payment status tracking. When a payment fails, the reserved inventory is restored.
+
+Order and payment operations are designed to maintain consistent application state and prevent multiple payment records for the same order.
+
+### Redis Caching
+
+Frequently accessed product data is cached in Redis to reduce unnecessary database queries.
+
+Relevant cache entries are invalidated when product or inventory data changes to minimize stale responses.
+
+### Authentication and Authorization
+
+Spring Security and JWT provide stateless authentication.
+
+- Passwords are hashed using BCrypt.
+- Administrators can create, update, and delete products.
+- Users can place orders and access their own order information.
+- Protected endpoints require a valid JWT.
+
+### Containerization
+
+The application uses a multi-stage Docker build to package the Spring Boot application and create a runtime image.
+
+Docker Compose runs three separate services:
+
+- ShopSphere Spring Boot application
+- MySQL database
+- Redis cache
+
+The services communicate through a private Compose network, eliminating the need to install and configure application dependencies individually.
+
+## Getting Started
+
+### Prerequisites
+
+- Docker Desktop installed and running.
+- Git, if cloning the repository.
+
+Java, Maven, MySQL, and Redis do not need to be installed locally when running the application using Docker Compose.
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/dhanpal02/ShopSphere.git
+cd ShopSphere
+```
+
+### 2. Configure Environment Variables
+
+In PowerShell, create a local environment file from the provided example:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-This is a one-time setup. `.env` contains development-only database passwords and a JWT signing secret. It is ignored by Git. `.env.example` is safe to commit and contains sample values; replace them with your own local values if you want.
+For Linux or macOS:
 
-Start the services and build the app image:
+```bash
+cp .env.example .env
+```
 
-```powershell
+The `.env` file contains development-only database credentials and a JWT signing secret.
+
+- `.env.example` contains sample configuration values and is safe to commit.
+- `.env` is ignored by Git and should never be committed.
+- Replace sample credentials with secure values before deploying to a public environment.
+
+### 3. Build and Start the Application
+
+```bash
 docker compose up --build
 ```
 
-The first build can take a while because Docker downloads its base images and Maven dependencies. When Spring Boot reports that it has started, open this URL in a browser:
+The first build may take a few minutes because Docker downloads the required base images and Maven dependencies.
 
-<http://localhost:8080/swagger-ui/index.html>
+Docker Compose builds the application image and starts the Spring Boot, MySQL, and Redis containers.
 
-Swagger lets you inspect and call the API. Public product browsing is available at `GET /api/products`. Login and registration are available under `/api/auth` and `/api/users`; most order and payment operations require a JWT. Product creation, update, and deletion require an administrator role.
+### 4. Access the Application
 
-To see service status in another terminal:
+Once Spring Boot has started, open Swagger UI:
 
-```powershell
+**http://localhost:8080/swagger-ui/index.html**
+
+Swagger UI allows users to explore and execute the available REST APIs.
+
+## API Overview
+
+| Resource | Functionality |
+|---|---|
+| Authentication | User login and JWT generation |
+| Users | User registration and user-related operations |
+| Products | Product browsing, search, pagination, and management |
+| Orders | Order placement and order retrieval |
+| Payments | Simulated payment processing and status tracking |
+
+Public product browsing is available at:
+
+```http
+GET /api/products
+```
+
+Authentication and registration endpoints are available under `/api/auth` and `/api/users`.
+
+Most order and payment operations require authentication. Product creation, update, and deletion require administrator privileges.
+
+Refer to Swagger UI for the complete list of endpoints, request bodies, and response formats.
+
+## Docker Compose Management
+
+### Check Service Status
+
+```bash
 docker compose ps
 ```
 
-To follow the app logs:
+### View Application Logs
 
-```powershell
+```bash
 docker compose logs -f app
 ```
 
-Stop the foreground Compose process with `Ctrl+C`. You can also stop and remove the containers with:
+### Run Containers in the Background
 
-```powershell
+```bash
+docker compose up -d
+```
+
+### Stop and Remove Containers
+
+```bash
 docker compose down
 ```
 
-The named `mysql-data` volume keeps database data when containers are removed. To delete the containers **and** the database data, use `docker compose down -v`.
+The named `mysql-data` volume preserves database data even when containers are removed.
 
-## How configuration reaches the containers
+To remove the containers and associated database data:
 
-Compose reads `.env` for expressions such as `${MYSQL_PASSWORD}` in `compose.yaml`. Compose then passes only the values listed under each service's `environment` section into that container. For example:
+```bash
+docker compose down -v
+```
 
-1. `MYSQL_PASSWORD` is read from `.env`.
-2. Compose passes it to MySQL as `MYSQL_PASSWORD` so the database initializes its app user.
-3. Compose also passes it to ShopSphere as `SPRING_DATASOURCE_PASSWORD` so Spring Boot can connect to MySQL.
-4. The app connects to the Compose service named `mysql`; Redis is reached by the service name `redis`.
+**Warning:** This command permanently deletes the data stored in the associated database volume.
 
-These are runtime settings. They are not Java compiler arguments and are not baked into the app image. Do not pass production secrets as Docker build arguments: build arguments can be retained in build metadata or image layers. For production, use the hosting platform's secret manager or secret injection feature.
+## Environment Configuration
 
-The local `src/main/resources/application.properties` is ignored by Git and excluded from the Docker build context. Compose supplies the container's required settings directly, so a developer's private settings file—and any local credentials in it—are not copied into the image.
+Docker Compose reads the `.env` file and injects the required environment variables into the respective containers.
 
-## Rebuild after changes
+For example:
 
-- After changing Java code, resources, dependencies in `pom.xml`, or the `Dockerfile`, run `docker compose up --build`. Docker may reuse unchanged build layers, so `--build` does not necessarily rebuild everything from scratch.
-- After changing only `.env` or `compose.yaml`, run `docker compose up --force-recreate` so the containers receive the updated runtime configuration. The image does not need rebuilding for environment-only changes.
-- A normal `docker compose up` starts the existing containers/images when nothing needs rebuilding.
+1. Compose reads `MYSQL_PASSWORD` from `.env`.
+2. The password is passed to the MySQL container to initialize its application user.
+3. The same password is passed to the Spring Boot container as `SPRING_DATASOURCE_PASSWORD`.
+4. Spring Boot connects to MySQL using the Compose service name `mysql`.
+5. Redis is accessed using the Compose service name `redis`.
 
-## Run tests
+These configurations are supplied at runtime and are not baked into the application image.
 
-With Java 17 available, use the Maven Wrapper:
+The local `src/main/resources/application.properties` file is ignored by Git and excluded from the Docker build context. Docker Compose supplies the required application configuration through environment variables.
+
+Production secrets should be managed using the hosting platform's secret management or secure environment variable injection mechanism.
+
+**Note:** Changing MySQL credentials in `.env` after the database has been initialized does not automatically update the credentials stored in the existing MySQL database.
+
+## Rebuilding After Changes
+
+After modifying Java source code, dependencies, resources, or the Dockerfile:
+
+```bash
+docker compose up --build
+```
+
+Docker may reuse unchanged build layers to reduce build time.
+
+After modifying environment variables or Compose configuration:
+
+```bash
+docker compose up --force-recreate
+```
+
+If no changes have been made:
+
+```bash
+docker compose up
+```
+
+## Testing
+
+With Java 17 available locally, tests can be executed using the Maven Wrapper.
+
+Windows:
 
 ```powershell
 .\mvnw.cmd test
 ```
 
-The tests use an in-memory H2 database, so a local MySQL server is not needed. `OrderServiceConcurrencyTest` submits two order requests concurrently for one unit of stock and verifies that only one order succeeds.
+Linux or macOS:
 
-## Main project files
+```bash
+./mvnw test
+```
 
-- `Dockerfile` builds the Spring Boot JAR and creates the runtime image.
-- `compose.yaml` runs the API, MySQL, and Redis and connects them on a private Compose network.
-- `.dockerignore` prevents build output and Git metadata from being sent in the Docker build context.
-- `.env.example` documents local environment variables; copy it to `.env` for local use.
-- `src/main/java/.../common/exception` contains consistent JSON error responses for API errors.
+The tests use an in-memory H2 database, eliminating the need for a locally running MySQL instance.
+
+### Concurrency Testing
+
+`OrderServiceConcurrencyTest` simulates two concurrent order requests attempting to purchase a product with only one unit of available stock.
+
+The test verifies that only one order succeeds, helping validate inventory consistency under concurrent requests.
+
+The automated test uses H2. MySQL-specific locking behavior should additionally be verified against a MySQL database.
+
+## Main Project Files
+
+| File | Description |
+|---|---|
+| `src/main/java/` | Application source code |
+| `src/test/java/` | Automated tests |
+| `pom.xml` | Maven dependencies and build configuration |
+| `Dockerfile` | Multi-stage application image build |
+| `compose.yaml` | Multi-container service configuration |
+| `.dockerignore` | Excludes unnecessary and sensitive files from the Docker build context |
+| `.gitignore` | Excludes local configuration, secrets, and generated files from Git |
+| `.env.example` | Sample environment configuration |
+| `README.md` | Project documentation |
+
+## Security Considerations
+
+- Passwords are stored using BCrypt hashing.
+- Protected endpoints require JWT authentication.
+- Role-based authorization restricts administrative operations.
+- Order ownership checks restrict unauthorized resource access.
+- Sensitive credentials are excluded from version control and Docker images.
+- MySQL and Redis are intended for internal service communication rather than public exposure.
+- Production deployments should use HTTPS and secure credentials.
+
+## Project Objective
+
+ShopSphere was developed to demonstrate practical backend engineering concepts beyond basic CRUD operations, including:
+
+- REST API design
+- Layered application architecture
+- Authentication and authorization
+- Database transactions and concurrency control
+- Inventory and payment consistency
+- Distributed caching and cache invalidation
+- Containerization and environment-based configuration
+- Automated testing
+
+The project brings these concepts together in a functional e-commerce backend application.
