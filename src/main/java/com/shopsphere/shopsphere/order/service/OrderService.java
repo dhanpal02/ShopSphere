@@ -22,6 +22,8 @@ import org.springframework.cache.CacheManager;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -113,7 +115,7 @@ public class OrderService {
 
         Order savedOrder = orderRepository.save(order);
 
-        evictProductCache();
+        evictProductCacheAfterCommit();
 
         return mapToResponse(savedOrder);
     }
@@ -178,7 +180,7 @@ public class OrderService {
                 .getPrincipal();
 
         Order order = orderRepository
-                .findByIdAndUser(orderId, user)
+                .findByIdAndUserForUpdate(orderId, user)
                 .orElseThrow(() ->
                         new OrderNotFoundException("Order not found"));
 
@@ -208,9 +210,24 @@ public class OrderService {
 
         Order cancelledOrder = orderRepository.save(order);
 
-        evictProductCache();
+        evictProductCacheAfterCommit();
 
         return mapToResponse(cancelledOrder);
+    }
+
+    private void evictProductCacheAfterCommit() {
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            evictProductCache();
+                        }
+                    });
+        } else {
+            evictProductCache();
+        }
     }
 
     private void evictProductCache() {

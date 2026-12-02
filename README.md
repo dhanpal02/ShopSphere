@@ -14,9 +14,10 @@ Swagger UI provides an interactive interface for exploring and testing the APIs.
 - Product management with search and pagination.
 - Order placement and inventory management.
 - Simulated payment processing with payment status tracking.
-- Pessimistic database locking to prevent overselling during concurrent order requests.
+- Pessimistic database locking to prevent overselling and to serialize order cancellation with payment initiation.
 - Automatic inventory restoration on payment failure.
 - Redis-based product caching with cache invalidation.
+- Application metrics collected by Prometheus and visualized in Grafana.
 - Order ownership validation and resource-level authorization.
 - Request validation and centralized exception handling.
 - Swagger/OpenAPI documentation.
@@ -38,6 +39,9 @@ Swagger UI provides an interactive interface for exploring and testing the APIs.
 | Maven | Build and dependency management |
 | Docker | Application containerization |
 | Docker Compose | Multi-container management |
+| Spring Boot Actuator & Micrometer | Health and application metrics |
+| Prometheus | Metrics collection and time-series storage |
+| Grafana | Metrics dashboards and visualization |
 | JUnit & H2 | Automated testing |
 | Swagger/OpenAPI | API documentation and testing |
 
@@ -92,11 +96,13 @@ Spring Security and JWT provide stateless authentication.
 
 The application uses a multi-stage Docker build to package the Spring Boot application and create a runtime image.
 
-Docker Compose runs three separate services:
+Docker Compose runs these separate services:
 
 - ShopSphere Spring Boot application
 - MySQL database
 - Redis cache
+- Prometheus metrics collector
+- Grafana dashboard
 
 The services communicate through a private Compose network, eliminating the need to install and configure application dependencies individually.
 
@@ -144,7 +150,7 @@ docker compose up --build
 
 The first build may take a few minutes because Docker downloads the required base images and Maven dependencies.
 
-Docker Compose builds the application image and starts the Spring Boot, MySQL, and Redis containers.
+Docker Compose builds the application image and starts ShopSphere, MySQL, Redis, Prometheus, and Grafana.
 
 ### 4. Access the Application
 
@@ -153,6 +159,19 @@ Once Spring Boot has started, open Swagger UI:
 **http://localhost:8080/swagger-ui/index.html**
 
 Swagger UI allows users to explore and execute the available REST APIs.
+
+## Monitoring with Prometheus and Grafana
+
+The app publishes Spring Boot Actuator metrics on its internal management port `8081`. Prometheus scrapes `app:8081/actuator/prometheus` every 15 seconds. That management port is not published on the host, so the metrics endpoint is reachable by the monitoring containers but not directly through a browser.
+
+Open these local-only dashboards after the containers have started:
+
+- Grafana: <http://localhost:3000> — sign in with `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` from `.env`. For a new local setup copied from `.env.example`, the sample login is `admin` / `shopsphere_grafana_dev_password`.
+- Prometheus: <http://localhost:9090> — open **Status → Targets** and confirm the `shopsphere` target is **UP**.
+
+Grafana is provisioned with a Prometheus data source and a ShopSphere Overview dashboard containing request rate, 95th-percentile request latency, HTTP 5xx rate, and JVM heap usage. Make a few API requests and wait at least one scrape interval for graphs to populate. The starter Grafana password is for local learning only; change it before sharing or deploying this stack.
+
+Prometheus keeps up to seven days of local metrics. Both monitoring services use named volumes, so their data persists when containers are stopped. `docker compose down -v` also deletes those metrics and Grafana's saved data, in addition to the MySQL data.
 
 ## API Overview
 
@@ -202,7 +221,7 @@ docker compose up -d
 docker compose down
 ```
 
-The named `mysql-data` volume preserves database data even when containers are removed.
+The named `mysql-data`, `prometheus-data`, and `grafana-data` volumes preserve database and monitoring data even when containers are removed.
 
 To remove the containers and associated database data:
 
@@ -210,7 +229,7 @@ To remove the containers and associated database data:
 docker compose down -v
 ```
 
-**Warning:** This command permanently deletes the data stored in the associated database volume.
+**Warning:** This command permanently deletes the MySQL data, Prometheus metrics, and Grafana's saved data.
 
 ## Environment Configuration
 
@@ -274,11 +293,20 @@ The tests use an in-memory H2 database, eliminating the need for a locally runni
 
 ### Concurrency Testing
 
-`OrderServiceConcurrencyTest` simulates two concurrent order requests attempting to purchase a product with only one unit of available stock.
+`OrderServiceConcurrencyTest` simulates 30 buyers submitting orders concurrently for five available units.
 
-The test verifies that only one order succeeds, helping validate inventory consistency under concurrent requests.
+The test verifies that exactly five orders succeed, the other 25 requests are rejected for insufficient stock, and the final stock is zero. `ProductRepositoryConcurrencyTest` checks the same 30-attempt contention directly against the conditional repository update.
 
-The automated test uses H2. MySQL-specific locking behavior should additionally be verified against a MySQL database.
+`OrderCancellationConcurrencyTest` checks that two simultaneous cancellation requests restore reserved stock only once. It also races cancellation against payment initiation and verifies that only one order-state transition succeeds: a cancelled order has its stock restored and no payment, while a payment-pending order retains its reservation and has one pending payment.
+
+Run just the concurrency checks with:
+
+```powershell
+.\mvnw.cmd "-Dtest=OrderServiceConcurrencyTest,ProductRepositoryConcurrencyTest,OrderCancellationConcurrencyTest" test
+```
+
+The automated tests use H2, an in-memory database. They verify the repository and service behavior, but production database lock semantics should also be checked against MySQL.
+
 
 ## Main Project Files
 

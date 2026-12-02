@@ -63,6 +63,13 @@ public class SecurityConfig {
                                 "/v3/api-docs/**"
                         ).permitAll()
 
+                        // Keep health and metrics readable to the local monitoring network.
+                        .requestMatchers(
+                                "/actuator/health",
+                                "/actuator/health/**",
+                                "/actuator/prometheus"
+                        ).permitAll()
+
                         // Only administrators can create products.
                         .requestMatchers(
                                 HttpMethod.POST,

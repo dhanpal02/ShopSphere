@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -40,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
                 "spring.datasource.driver-class-name=org.h2.Driver",
                 "spring.datasource.username=sa",
                 "spring.datasource.password=",
+                "spring.datasource.hikari.maximum-pool-size=40",
                 "spring.jpa.hibernate.ddl-auto=create-drop",
                 "spring.jpa.show-sql=false",
                 "jwt.secret=VGhpc0lzQVRlc3RTZWNyZXRLZXlGb3JTaG9wU3BoZXJl",
@@ -48,6 +50,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Import(OrderServiceConcurrencyTest.TestCacheConfiguration.class)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class OrderServiceConcurrencyTest {
+
+    private static final int BUYER_COUNT = 30;
+    private static final int AVAILABLE_STOCK = 5;
 
     @Autowired
     private OrderService orderService;
@@ -62,49 +67,53 @@ class OrderServiceConcurrencyTest {
     private OrderRepository orderRepository;
 
     @Test
-    void onlyOneOfTwoConcurrentBuyersCanPurchaseTheLastItem() throws Exception {
-        User firstBuyer = createUser("first-buyer@example.test");
-        User secondBuyer = createUser("second-buyer@example.test");
-
+    void onlyFiveOfThirtyConcurrentBuyersCanPurchaseFiveItems()
+            throws Exception {
         Product product = new Product();
-        product.setName("Last item");
-        product.setDescription("Only one unit in stock");
+        product.setName("Limited stock item");
+        product.setDescription("Only five units in stock");
         product.setPrice(new BigDecimal("19.99"));
-        product.setStock(1);
+        product.setStock(AVAILABLE_STOCK);
         product.setCategory("Test");
         product = productRepository.saveAndFlush(product);
 
         CreateOrderRequest request = createOrderRequest(product.getId());
-        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch ready = new CountDownLatch(BUYER_COUNT);
         CountDownLatch start = new CountDownLatch(1);
 
-        ExecutorService executor = Executors.newFixedThreadPool(2);
+        ExecutorService executor = Executors.newFixedThreadPool(BUYER_COUNT);
         try {
-            Future<Boolean> firstPurchase = executor.submit(() ->
-                    attemptPurchase(firstBuyer, request, ready, start));
-            Future<Boolean> secondPurchase = executor.submit(() ->
-                    attemptPurchase(secondBuyer, request, ready, start));
+            List<Future<Boolean>> purchases = new ArrayList<>(BUYER_COUNT);
+            for (int buyerNumber = 1; buyerNumber <= BUYER_COUNT; buyerNumber++) {
+                User buyer = createUser(
+                        "buyer-%02d@example.test".formatted(buyerNumber));
+                purchases.add(executor.submit(() ->
+                        attemptPurchase(buyer, request, ready, start)));
+            }
 
-            assertTrue(ready.await(10, TimeUnit.SECONDS),
-                    "Both buyers should be ready to submit their orders");
+            assertTrue(ready.await(20, TimeUnit.SECONDS),
+                    "All buyers should be ready to submit their orders");
             start.countDown();
 
-            int successfulPurchases = countSuccessfulPurchases(
-                    firstPurchase.get(20, TimeUnit.SECONDS),
-                    secondPurchase.get(20, TimeUnit.SECONDS)
-            );
+            int successfulPurchases = 0;
+            for (Future<Boolean> purchase : purchases) {
+                if (purchase.get(30, TimeUnit.SECONDS)) {
+                    successfulPurchases++;
+                }
+            }
 
-            assertEquals(1, successfulPurchases,
-                    "Exactly one buyer should purchase the last item");
+            assertEquals(AVAILABLE_STOCK, successfulPurchases,
+                    "Exactly five buyers should purchase the available items");
         } finally {
+            start.countDown();
             executor.shutdownNow();
         }
 
         assertEquals(0, productRepository.findById(product.getId())
                         .orElseThrow().getStock(),
                 "Stock must never drop below zero");
-        assertEquals(1, orderRepository.count(),
-                "Only the successful buyer should have an order");
+        assertEquals(AVAILABLE_STOCK, orderRepository.count(),
+                "Only the five successful buyers should have orders");
     }
 
     private User createUser(String email) {
@@ -152,10 +161,6 @@ class OrderServiceConcurrencyTest {
         } finally {
             SecurityContextHolder.clearContext();
         }
-    }
-
-    private int countSuccessfulPurchases(boolean first, boolean second) {
-        return (first ? 1 : 0) + (second ? 1 : 0);
     }
 
     @TestConfiguration
