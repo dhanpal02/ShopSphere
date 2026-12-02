@@ -1,10 +1,24 @@
 # ShopSphere
 
-ShopSphere is a containerized e-commerce backend application built using Java and Spring Boot. It provides REST APIs for user authentication, product management, order placement, inventory management, and simulated payment processing.
+<p align="center"><strong>A production-inspired, containerized e-commerce backend built with Java 17 and Spring Boot.</strong></p>
 
-The application focuses on backend engineering concepts such as concurrency control, transaction management, data consistency, security, caching, and containerization.
+<p align="center">
+  <a href="https://github.com/dhanpal02/ShopSphere/actions/workflows/ci.yml"><img src="https://github.com/dhanpal02/ShopSphere/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI build and tests"></a>
+  <img src="https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white" alt="Java 17">
+  <img src="https://img.shields.io/badge/Spring_Boot-3.5.15-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot 3.5.15">
+  <img src="https://img.shields.io/badge/Docker_Compose-enabled-2496ED?logo=docker&logoColor=white" alt="Docker Compose">
+  <img src="https://img.shields.io/badge/MySQL-8.4-4479A1?logo=mysql&logoColor=white" alt="MySQL 8.4">
+  <img src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white" alt="Redis 7">
+  <img src="https://img.shields.io/badge/Prometheus_and_Grafana-monitoring-E6522C?logo=prometheus&logoColor=white" alt="Prometheus and Grafana">
+</p>
 
-Swagger UI provides an interactive interface for exploring and testing the APIs. This repository focuses on backend development and does not include a frontend storefront.
+<p align="center"><img src="docs/assets/shopsphere-social-preview.png" alt="ShopSphere e-commerce backend architecture and technology overview" width="100%"></p>
+
+<p align="center"><a href="#getting-started">Quick start</a> · <a href="#architecture">Architecture</a> · <a href="#concurrency-testing">Concurrency tests</a> · <a href="#monitoring-with-prometheus-and-grafana">Monitoring</a></p>
+
+ShopSphere provides REST APIs for user authentication, product management, order placement, inventory management, and simulated payment processing. It demonstrates backend engineering practices including concurrency control, transaction management, security, caching, observability, and containerization. This repository focuses on backend development and does not include a storefront frontend.
+
+Swagger UI provides an interactive interface for exploring and testing the APIs.
 
 ## Features
 
@@ -21,8 +35,8 @@ Swagger UI provides an interactive interface for exploring and testing the APIs.
 - Order ownership validation and resource-level authorization.
 - Request validation and centralized exception handling.
 - Swagger/OpenAPI documentation.
-- Dockerized application with MySQL and Redis.
-- Automated testing for concurrent order placement.
+- Docker Compose stack with the application, MySQL, Redis, Prometheus, and Grafana.
+- Automated concurrency tests proving that exactly five of 30 buyers can reserve five available items.
 
 ## Tech Stack
 
@@ -47,17 +61,36 @@ Swagger UI provides an interactive interface for exploring and testing the APIs.
 
 ## Architecture
 
-ShopSphere follows a layered architecture with separation of responsibilities.
+The diagram shows how requests, persistence, caching, and metrics flow through the Docker Compose stack.
 
-- **Controller Layer:** Handles HTTP requests and responses.
-- **Service Layer:** Implements business logic, transaction management, and application workflows.
-- **Repository Layer:** Handles database operations using Spring Data JPA.
-- **Entity Layer:** Represents persistent database entities.
-- **DTO Layer:** Defines API request and response contracts.
-- **Security Layer:** Handles JWT authentication and role-based authorization.
-- **Exception Handling Layer:** Provides consistent error responses across APIs.
+```mermaid
+flowchart LR
+    client["Client / Swagger UI<br/>HTTP :8080"]
 
-MySQL provides persistent storage, while Redis caches product data to reduce repeated database queries. Docker Compose manages the application and its infrastructure dependencies.
+    subgraph compose["Docker Compose network"]
+        subgraph app["ShopSphere Spring Boot container"]
+            security["Spring Security<br/>JWT authentication"]
+            controllers["REST controllers"]
+            services["Service layer<br/>business rules + transactions"]
+            repositories["Spring Data JPA repositories"]
+            actuator["Actuator metrics<br/>management :8081"]
+            security --> controllers --> services --> repositories
+        end
+
+        mysql[("MySQL 8.4<br/>persistent data")]
+        redis[("Redis 7<br/>product cache")]
+        prometheus["Prometheus<br/>scrapes metrics"]
+        grafana["Grafana<br/>ShopSphere dashboard"]
+
+        repositories -->|"JPA queries"| mysql
+        services <-->|"cache reads / invalidation"| redis
+        actuator -->|"/actuator/prometheus"| prometheus --> grafana
+    end
+
+    client -->|"REST API"| security
+```
+
+Spring Security validates JWTs before controller requests reach the service layer. Services manage application workflows and database transactions; repositories persist data in MySQL. Redis caches product responses. Prometheus scrapes Actuator metrics, and Grafana visualizes those metrics.
 
 ## Key Engineering Decisions
 
@@ -290,6 +323,8 @@ Linux or macOS:
 ```
 
 The tests use an in-memory H2 database, eliminating the need for a locally running MySQL instance.
+
+GitHub Actions runs the Maven verification suite on pushes to `main` and pull requests targeting `main`. The CI badge above reflects the latest workflow result.
 
 ### Concurrency Testing
 
