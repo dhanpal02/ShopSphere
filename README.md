@@ -204,6 +204,18 @@ Open these local-only dashboards after the containers have started:
 
 Grafana is provisioned with a Prometheus data source and a ShopSphere Overview dashboard containing request rate, 95th-percentile request latency, HTTP 5xx rate, and JVM heap usage. Make a few API requests and wait at least one scrape interval for graphs to populate. The starter Grafana password is for local learning only; change it before sharing or deploying this stack.
 
+### Monitoring demo snapshot
+
+The screenshots below show a real local Docker Compose run of the ShopSphere APIs. The demo created a dedicated monitoring user, completed one successful payment, simulated one failed payment, cancelled one order, and made 72 product reads. The charts use metrics scraped from that running application; this is sample activity for demonstration, not production traffic.
+
+**Grafana dashboard:**
+
+![ShopSphere Grafana dashboard showing request rate, p95 latency, 5xx responses, and JVM heap](docs/screenshots/grafana-overview-live-run.png)
+
+**Prometheus scrape target:**
+
+![Prometheus showing the ShopSphere application target as UP](docs/screenshots/prometheus-targets-live-run.png)
+
 Prometheus keeps up to seven days of local metrics. Both monitoring services use named volumes, so their data persists when containers are stopped. `docker compose down -v` also deletes those metrics and Grafana's saved data, in addition to the MySQL data.
 
 ## API Overview
